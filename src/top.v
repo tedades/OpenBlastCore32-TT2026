@@ -4,10 +4,9 @@
 module tt_um_openblastcore32_tt16 #(
     parameter integer PSRAM_ADDRESS_BITS=23,
     parameter integer LANE_SHIFTS=1,
-    parameter integer PAD_BYTES=32,
+    parameter integer PAD_BYTES=64,
     parameter integer COVERAGE=1,
     parameter integer AUDIO=1,
-    parameter integer TILE=1,
     parameter integer EXP_ISA=1,
     parameter integer REPLAY=1
 ) (
@@ -82,9 +81,9 @@ module tt_um_openblastcore32_tt16 #(
     wire [31:0] scan_data;
     wire [3:0] dq_out, dq_oe;
     wire flash_cs, ram_cs, serial_clock;
-    wire pcm_valid, pcm_ready, tile_valid, tile_busy, tile_ready, aux_error;
-    wire [23:0] pcm_addr, tile_addr;
-    wire [31:0] pcm_data, tile_data;
+    wire pcm_valid, pcm_ready, aux_error;
+    wire [23:0] pcm_addr;
+    wire [31:0] pcm_data;
     wire f_req, f_restart, f_ready, f_rsp, f_error, f_consume;
     wire blocking_fetch;
     wire [23:0] f_addr;
@@ -112,8 +111,7 @@ module tt_um_openblastcore32_tt16 #(
     end endgenerate
     obc32_transaction_memory #(.PSRAM_ADDRESS_BITS(PSRAM_ADDRESS_BITS)) memory (
         .pcm_valid(AUDIO && pcm_valid), .pcm_addr(pcm_addr), .pcm_ready(pcm_ready),
-        .pcm_data(pcm_data), .tile_valid(TILE && tile_valid), .tile_addr(tile_addr),
-        .tile_data(tile_data), .tile_ready(tile_ready), .aux_error(aux_error),
+        .pcm_data(pcm_data), .aux_error(aux_error),
         .clk(clk), .rst_n(rst_n), .fetch_valid(f_req), .fetch_addr(f_addr),
         .blocking_fetch(blocking_fetch),
         .fetch_new_stream(f_restart), .fetch_close(fetch_close), .fetch_ready(f_ready),
@@ -143,7 +141,6 @@ module tt_um_openblastcore32_tt16 #(
     wire palette_select = mi && ca >= 24'h70 && ca <= 24'h7f;
     wire alternate_select = COVERAGE && mi && ca == 24'h68;
     wire pcm_select = AUDIO && mi && ca >= 24'h34 && ca <= 24'h37;
-    wire tile_select = TILE && mi && ca >= 24'h50 && ca <= 24'h59;
     wire base_select = mi && ca == 24'h6a;
     wire control_select = mi && ca == 24'h6b;
     wire status_select = mi && ca == 24'h6c;
@@ -151,18 +148,15 @@ module tt_um_openblastcore32_tt16 #(
     wire staged_mode_select = mi && ca == 24'h6e;
     wire commit_select = mi && ca == 24'h6f;
     wire frame_select = mi && ca == 24'h10;
-    wire keyboard_data_select = mi && ca == 24'h28;
-    wire keyboard_status_select = mi && ca == 24'h29;
     wire gpio_select = mi && ca == 24'h2a;
     wire timer_select = mi && ca >= 24'h14 && ca <= 24'h19;
-    wire registers_select = pcm_select || tile_select || palette_select || alternate_select || base_select || control_select ||
+    wire registers_select = pcm_select || palette_select || alternate_select || base_select || control_select ||
         status_select || staged_base_select || staged_mode_select || commit_select ||
-        frame_select || keyboard_data_select || keyboard_status_select || gpio_select ||
+        frame_select || gpio_select ||
         timer_select;
     wire register_error =
         (palette_select && (!mw || (COVERAGE ? |md[31:8] : |md[31:6]))) ||
         (alternate_select && (!mw || |md[31:6])) ||
-        (tile_select && mw && tile_busy) ||
         (pcm_select && mw && ca == 24'h37) ||
         (base_select && mw && (video_enable || config_busy || config_done || |md[31:20] ||
                                |md[1:0] || md[19:0] > 20'hfda80)) ||
@@ -171,19 +165,20 @@ module tt_um_openblastcore32_tt16 #(
                                       md[19:0] > 20'hfda80)) ||
         (staged_mode_select && mw && |md[31:1]) ||
         (commit_select && mw && (md != 1 || config_busy)) ||
-        ((status_select || frame_select || keyboard_data_select || gpio_select) && mw) ||
-        (keyboard_status_select && mw && md != 1) ||
+        ((status_select || frame_select || gpio_select) && mw) ||
         (timer_select && ca == 24'h14 && mw) ||
         (timer_select && ca == 24'h17 && mw && |md[31:2]) ||
         (timer_select && ca == 24'h18 && mw && |md[31:2]) ||
         (timer_select && ca == 24'h16 && mw && |md[31:2]);
     wire register_accept = rst_n && mv && mr && registers_select && !register_error;
+    wire video_commit = rst_n && mv && commit_select && mw &&
+                        md == 32'd1 && !config_busy;
     wire clear_faults = register_accept && control_select && mw && md[1];
     obc32_psram_scanout_runtime video (
         .clk(clk), .rst_n(rst_n), .pixel_enable(pixel_enable),
         .enable(video_enable), .clear_faults(clear_faults),
         .framebuffer_base(framebuffer_base),
-        .commit(register_accept && commit_select && mw),
+        .commit(video_commit),
         .commit_base(staged_base), .commit_mono(staged_mono),
         .commit_busy(config_busy), .commit_done(config_done),
         .active_base(active_base), .active_mono(active_mono),
@@ -215,7 +210,7 @@ module tt_um_openblastcore32_tt16 #(
     wire [31:0] psg_data;
     wire signed [7:0] psg_bipolar, pcm_sample;
     wire [1:0] pcm_gain;
-    wire [31:0] pcm_status, tile_status;
+    wire [31:0] pcm_status;
     reg [7:0] pwm_phase, pwm_level;
     wire signed [9:0] extended_pcm = {{2{pcm_sample[7]}},pcm_sample};
     wire signed [9:0] scaled_pcm = pcm_gain==0 ? 10'sd0 :
@@ -238,11 +233,6 @@ module tt_um_openblastcore32_tt16 #(
         .rdata(pcm_status), .valid(pcm_valid), .addr(pcm_addr), .ready(pcm_ready),
         .fault(aux_error), .word(pcm_data), .sample(pcm_sample), .gain(pcm_gain)
     );
-    tt16_tile tile (
-        .clk(clk), .rst_n(rst_n), .wr(register_accept && tile_select && mw),
-        .sel(ca[3:0]), .wdata(md), .rdata(tile_status), .valid(tile_valid), .busy(tile_busy),
-        .addr(tile_addr), .data(tile_data), .ready(tile_ready), .fault(aux_error)
-    );
     obc32_fb_psg psg (
         .clk(clk), .rst_n(rst_n), .tick(pixel_enable), .cpu_rst_n(rst_n),
         .acc_valid(mv && psg_select), .acc_io(mi), .acc_write(mw),
@@ -250,24 +240,13 @@ module tt_um_openblastcore32_tt16 #(
         .acc_error(psg_error), .acc_rdata(psg_data), .audio(legacy_audio), .mix_level(),
         .bipolar(psg_bipolar)
     );
-    wire [7:0] keyboard_data;
-    wire [4:0] keyboard_count;
-    wire [3:0] keyboard_faults;
-    wire keyboard_empty, keyboard_full;
-    phase2_ps2 #(.FILTER_CYCLES(16), .TIMEOUT_CYCLES(100000)) keyboard (
-        .clk(clk), .rst_n(rst_n), .ps2_clk(ui_in[2]), .ps2_data(ui_in[0]),
-        .pop(register_accept && keyboard_data_select && !mw && !keyboard_empty),
-        .data(keyboard_data), .empty(keyboard_empty), .full(keyboard_full),
-        .count(keyboard_count), .faults(keyboard_faults),
-        .clear_faults(register_accept && keyboard_status_select && mw)
-    );
     wire [31:0] timer_data;
     obc32_timer_irq timer (
         .clk(clk), .rst_n(rst_n), .vblank_start(vblank_start),
         .wr(register_accept && timer_select && mw), .sel(ca[2:0] - 3'd4),
         .wdata(md), .rdata(timer_data), .irq(timer_irq)
     );
-    wire [31:0] register_data = pcm_select ? pcm_status : tile_select ? tile_status :
+    wire [31:0] register_data = pcm_select ? pcm_status :
         timer_select ? timer_data :
         base_select ? {12'b0,framebuffer_base} :
         control_select ? {28'b0,fetching,fetch_error,underrun,video_enable} :
@@ -276,9 +255,6 @@ module tt_um_openblastcore32_tt16 #(
         staged_mode_select ? {31'b0,staged_mono} :
         commit_select ? {28'b0,video_active,video_primed,active_mono,config_busy} :
         frame_select ? {16'b0,frame_count} :
-        keyboard_data_select ? {23'b0,!keyboard_empty,keyboard_data} :
-        keyboard_status_select ?
-            {18'b0,keyboard_full,keyboard_empty,keyboard_faults,3'b0,keyboard_count} :
         gpio_select ? {30'b0,gpio_sync} : 32'b0;
     assign mr = !mi ? p_ready : gamepad_select ? gamepad_ready :
                 psg_select ? psg_ready : mv;

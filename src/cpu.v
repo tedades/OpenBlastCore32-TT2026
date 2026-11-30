@@ -246,6 +246,12 @@ module obc32_cartridge_cpu #(
     wire extension = EXP_ISA && opcode==0 && instruction[19:16]==4'he;
     wire [3:0] ext_op = instruction[15:12];
     wire [31:0] ext_b = registers[instruction[11:10]];
+    wire [31:0] blend_result;
+    genvar blend_lane;
+    generate for (blend_lane=0; blend_lane<8; blend_lane=blend_lane+1) begin : gen_blend
+        assign blend_result[blend_lane*4+:4] = ext_b[blend_lane*4+:4] != 0 ?
+            ext_b[blend_lane*4+:4] : operand_a[blend_lane*4+:4];
+    end endgenerate
     wire signed [PC_WIDTH-1:0] ext_disp =
         {{(PC_WIDTH-10){instruction[9]}},instruction[9:0]};
     reg [31:0] packed_result;
@@ -943,6 +949,9 @@ module obc32_cartridge_cpu #(
                                             (instruction[9] && ext_op==9))
                                             error_flag<=1;
                                         else registers[destination[1:0]]<=packed_result;
+                                    13: if (instruction[9:0]==0)
+                                        registers[destination[1:0]]<=blend_result;
+                                        else error_flag<=1;
                                     default: error_flag<=1;
                                 endcase
                             end else if (access_family && !access_invalid) begin

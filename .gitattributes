@@ -3,3 +3,8 @@ info.yaml -text
 tt_submission/** -text
 LICENSE -text
 docs/info.md -text
+README.md -text
+.gitignore -text
+.github/workflows/*.yaml -text
+scripts/verify_release.py -text
+evidence/** -text

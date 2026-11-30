@@ -174,7 +174,6 @@
         "/work/src/mux.v",
         "/work/src/pcm_tile.v",
         "/work/src/phase2_gamepad_io.v",
-        "/work/src/phase2_ps2.v",
         "/work/src/phase2_psg.v",
         "/work/src/phase2_vga_pattern.v",
         "/work/src/psram_quad.v",

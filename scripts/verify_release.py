@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the frozen TT16 source set and its packaged physical outputs."""
+"""Verify the frozen TT16b TBLEND source set and physical outputs."""
 
 import argparse
 import hashlib
@@ -12,20 +12,20 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "tt_submission"
 TOP = "tt_um_openblastcore32_tt16"
-EXPECTED_SOURCE_DIGEST = "f7a45d274bb9037fac01f8771eb8bc0dd093785ba1525918016902ce613f64dc"
-EXPECTED_GDS_SHA256 = "35d2a727e3da4baed862d073996a85ab2fb394c916ed31f11f521e54ebe4b539"
+EXPECTED_SOURCE_DIGEST = "1db39fd0b03c0d5b5a60ee8b15b84f9e89666ab68866646bc1059c29eff8b5b3"
+EXPECTED_GDS_SHA256 = "230705923c77b09ecea55c5cebc58e5388398d3920b3e911d46696a26ce1ba05"
 EXPECTED_SUBMISSION_SHA256 = {
     "pdk.json": "ce17ddee0d7971e8e6dd7399326ad86dfde273a5daa8f69efb9c617b181a913a",
-    "resolved.json": "2ab662ad93914c449182d65a622e57e07e57a70f180b1d54f28623f84f97268a",
-    "stats/metrics.csv": "d2c34732349d5d63d98bcfe87999e4bcb0f58aaf0a9d9dd07c3f9bae8960fb69",
-    "stats/synthesis-stats.txt": "33af411258c38caf9d11759a5011722f85e1f4f27a81c544b84508cfc350fa5c",
-    f"{TOP}.gds": "35d2a727e3da4baed862d073996a85ab2fb394c916ed31f11f521e54ebe4b539",
-    f"{TOP}.lef": "bed4087303f5051b88382040553c143f4967bdb1128c044e7da76ece6030938e",
-    f"{TOP}.max.spef": "c9f6a2ef63d93c947e20ff3e5c1d6c89512e564a3aff80d131a129dfbd91f2cc",
-    f"{TOP}.min.spef": "caf35e1d5a969ae9b315c2fdfb3d65c69049e64622e6b103d5cc8af6d2a611f6",
-    f"{TOP}.nom.spef": "c1c4268ae97642fc63ed7d13072b1ef017b3babc5c5a3b6e07f41cd39920f8a7",
-    f"{TOP}.oas": "d55681d1e942f52b16826f229f8c4ae697ddd1663baf7aea9ef9d8e48e931158",
-    f"{TOP}.v": "633cd9b31c308405ce95e82056c232c89a92bad5ffb723aca95b01b75ec791f0",
+    "resolved.json": "0cb7c00202301678bf1a2bfb6daa8936da6fe33dc57abb0da72f3480a843329a",
+    "stats/metrics.csv": "3aa080f992a2fbf99f06f1bfbff08f9c228340c908d85f24c003f7e0db07e8c7",
+    "stats/synthesis-stats.txt": "f97ad103a8e7d3c96c8b067ff487a3833bbf568b440a555ca1e27d43a1aa3d06",
+    f"{TOP}.gds": "230705923c77b09ecea55c5cebc58e5388398d3920b3e911d46696a26ce1ba05",
+    f"{TOP}.lef": "5f73a427ef350be0cf1c60f42e909078dae2fc4439ff9793a0d656a5ad61fd5d",
+    f"{TOP}.max.spef": "3cfa8f3291822cf9f0777c2aa70f1ab65ca0fa2d7f855ceaa125e7e24e3462e2",
+    f"{TOP}.min.spef": "f40a714a87e2e355b48a7a1aa7b38c487ebf4d30b786991fe827cf4c6d52bc21",
+    f"{TOP}.nom.spef": "86e02062944f635bc090b4ec8ee4cd4230c7bc3687f238c9c53bb6bb53fc50d6",
+    f"{TOP}.oas": "1071fe4382f7a3a670859f8075fecbc69771d72f90d02b18180582079f29159c",
+    f"{TOP}.v": "a4d698059643c5682b344802d8751881d4bb1faaf680d3710b67507b1b52a18d",
 }
 MANIFEST_NAME = "release_manifest.json"
 SUMS_NAME = "SHA256SUMS.txt"
@@ -50,11 +50,13 @@ def source_inventory():
     declared = project["source_files"]
     require(len(declared) == len(set(declared)), "Duplicate source files in info.yaml")
 
-    sources = {
-        path.name: path
-        for path in (ROOT / "src").glob("*.v")
-    }
-    require(set(declared) == set(sources), "RTL source list differs from info.yaml")
+    require("phase2_ps2.v" not in declared, "PS/2 source must not be included")
+    all_sources = {path.name: path for path in (ROOT / "src").glob("*.v")}
+    require(
+        set(all_sources) == set(declared) | {"phase2_ps2.v"},
+        "RTL source files differ from the expected inventory",
+    )
+    sources = {name: all_sources[name] for name in declared}
     require(
         (ROOT / "src" / "vendor" / "gamepad_pmod" / "LICENSE-2.0.txt").is_file(),
         "Missing Gamepad PMOD license",
@@ -65,9 +67,15 @@ def source_inventory():
     ).hexdigest()
     require(digest == EXPECTED_SOURCE_DIGEST, "Release RTL source digest mismatch")
     project_files = {
+        ".github/workflows/docs.yaml": ROOT / ".github" / "workflows" / "docs.yaml",
+        ".github/workflows/gds.yaml": ROOT / ".github" / "workflows" / "gds.yaml",
+        ".gitignore": ROOT / ".gitignore",
         "LICENSE": ROOT / "LICENSE",
+        "README.md": ROOT / "README.md",
         "docs/info.md": ROOT / "docs" / "info.md",
         "info.yaml": ROOT / "info.yaml",
+        "scripts/verify_release.py": ROOT / "scripts" / "verify_release.py",
+        "src/config.json": ROOT / "src" / "config.json",
         "src/vendor/gamepad_pmod/LICENSE-2.0.txt":
             ROOT / "src" / "vendor" / "gamepad_pmod" / "LICENSE-2.0.txt",
     }

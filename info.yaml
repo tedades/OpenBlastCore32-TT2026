@@ -1,8 +1,8 @@
 project:
-  title: "OpenBlastCore32-TT16 2026"
+  title: "OpenBlastCore32-TT16b TBLEND"
   author: "Tedades"
   discord: ""
-  description: "OpenBlastCore32 32bit CPU"
+  description: "OpenBlastCore32 CPU with TBLEND"
   language: "Verilog"
   clock_hz: 50000000
   tiles: "4x4"
@@ -17,7 +17,6 @@ project:
     - "mux.v"
     - "pcm_tile.v"
     - "phase2_gamepad_io.v"
-    - "phase2_ps2.v"
     - "phase2_psg.v"
     - "phase2_vga_pattern.v"
     - "psram_quad.v"
@@ -29,9 +28,9 @@ project:
     - "timer_irq.v"
     - "top.v"
 pinout:
-  ui[0]: "PS2_DATA (Keyboard)"
+  ui[0]: "RESERVED"
   ui[1]: "GPIO0"
-  ui[2]: "PS2_CLOCK (Keyboard)"
+  ui[2]: "RESERVED"
   ui[3]: "GPIO1"
   ui[4]: "GAMEPAD_LATCH (SNES controller)"
   ui[5]: "GAMEPAD_CLOCK (SNES controller)"

@@ -72,10 +72,9 @@ endmodule
 
 module obc32_transaction_memory #(parameter integer PSRAM_ADDRESS_BITS=23) (
     input wire blocking_fetch,
-    input wire pcm_valid, tile_valid,
-    input wire [23:0] pcm_addr, tile_addr,
-    input wire [31:0] tile_data,
-    output wire pcm_ready, tile_ready, aux_error,
+    input wire pcm_valid,
+    input wire [23:0] pcm_addr,
+    output wire pcm_ready, aux_error,
     output wire [31:0] pcm_data,
     input wire clk, rst_n,
     input wire fetch_valid, fetch_new_stream, fetch_close,
@@ -104,7 +103,7 @@ module obc32_transaction_memory #(parameter integer PSRAM_ADDRESS_BITS=23) (
     reg active_write;
     reg [23:0] active_addr;
     reg [31:0] active_wdata;
-    reg pcm_owner, tile_owner, prefer_tile;
+    reg pcm_owner;
     reg normal_turn;
     wire p_ready,p_error,p_initializing,p_cs,p_sck;
     wire f_idle,f_cs,f_sck;
@@ -114,14 +113,12 @@ module obc32_transaction_memory #(parameter integer PSRAM_ADDRESS_BITS=23) (
     wire ram_owner = owner == BOOT || grant;
     wire flash_owner = owner == FLASH;
     wire pcm_pending = pcm_valid === 1'b1;
-    wire tile_pending = tile_valid === 1'b1;
     wire native_pending = host_valid && !host_done;
-    wire select_tile = tile_pending && (!native_pending || prefer_tile);
     wire ram_pending = scan_fetching || scan_valid || native_pending ||
-                       pcm_pending || tile_pending;
+                       pcm_pending;
     wire demand_pending = blocking_fetch === 1'b1;
     wire urgent_pending = scan_fetching || scan_valid || pcm_pending;
-    wire normal_pending = native_pending || tile_pending;
+    wire normal_pending = native_pending;
     // A backpressured response occupies its slot, not the wire. Otherwise alternate
     // blocking Flash responses with normal RAM completions between reservations.
     wire service_ram = urgent_pending ||
@@ -132,7 +129,6 @@ module obc32_transaction_memory #(parameter integer PSRAM_ADDRESS_BITS=23) (
     assign scan_error = p_error;
     assign scan_rdata = p_rdata;
     assign pcm_ready = rst_n && active && pcm_owner && p_ready;
-    assign tile_ready = rst_n && active && tile_owner && p_ready;
     assign aux_error = p_error;
     assign pcm_data = p_rdata;
     assign flash_cs_n = !rst_n || !flash_owner || f_cs;
@@ -160,7 +156,7 @@ module obc32_transaction_memory #(parameter integer PSRAM_ADDRESS_BITS=23) (
         if (!rst_n) begin
             owner<=BOOT; gap<=0; active<=0; scan_owner<=0; cooldown<=0; host_done<=0;
             active_write<=0; active_addr<=0; active_wdata<=0; host_error<=0; host_rdata<=0;
-            pcm_owner<=0; tile_owner<=0; prefer_tile<=0;
+            pcm_owner<=0;
             normal_turn<=0;
         end else begin
             case (owner)
@@ -178,21 +174,17 @@ module obc32_transaction_memory #(parameter integer PSRAM_ADDRESS_BITS=23) (
             if (cooldown) cooldown<=0;
             if (active && p_ready && (!scan_owner || scan_accept)) begin
                 active<=0; cooldown<=1;
-                if (!scan_owner && !pcm_owner && !tile_owner) begin
+                if (!scan_owner && !pcm_owner) begin
                     host_done<=1; host_error<=p_error; host_rdata<=p_rdata;
-                    prefer_tile<=1;
                 end
                 if (!scan_owner && !pcm_owner) normal_turn<=0;
-                if (tile_owner) prefer_tile<=0;
             end else if (!active && !cooldown && grant && service_ram &&
-                         (scan_valid || (!scan_fetching && (pcm_pending || select_tile || native_pending)))) begin
+                         (scan_valid || (!scan_fetching && (pcm_pending || native_pending)))) begin
                 active<=1; scan_owner<=scan_valid;
                 pcm_owner<=!scan_valid && pcm_pending;
-                tile_owner<=!scan_valid && !pcm_pending && select_tile;
-                active_addr<=scan_valid ? {4'b0,scan_addr} : pcm_pending ? pcm_addr :
-                             select_tile ? tile_addr : host_addr;
-                active_write<=!scan_valid && !pcm_pending && (select_tile || host_write);
-                active_wdata<=select_tile ? tile_data : host_wdata;
+                active_addr<=scan_valid ? {4'b0,scan_addr} : pcm_pending ? pcm_addr : host_addr;
+                active_write<=!scan_valid && !pcm_pending && host_write;
+                active_wdata<=host_wdata;
             end
         end
     end
